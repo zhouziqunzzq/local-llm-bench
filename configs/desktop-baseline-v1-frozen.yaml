@@ -1,0 +1,125 @@
+manifest_version: 1
+suite: desktop-baseline-v1
+benchmark_version: 0.4.0
+workload_version: 2
+reference_qualification: 20261216T060829Z-88f22ccc61
+namespace: desktop-baseline-v1-20261216-inaugural
+model:
+  id: hf:AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/Qwen4-35B-A3B-Uncensored-AD-Q4_K_M-00001-of-00002.gguf
+  revision: dbc6fe05b1d4f517c2a7f166f092b7ff91c844fd
+  quantization: Q4_K_M
+  context_window: 262144
+  gguf_shards:
+  - file: Qwen4-35B-A3B-Uncensored-AD-Q4_K_M-00001-of-00002.gguf
+    size_bytes: 24496398624
+    sha256: 0348b2cef11d8364a3c24da4ff85bcedda56e1d2bf32a8c6920f3045b107eb82
+  - file: Qwen4-35B-A3B-Uncensored-AD-Q4_K_M-00002-of-00002.gguf
+    size_bytes: 14080315584
+    sha256: 4efe6316660dd33f098820555c7f94b5c4d8c895421185b228314be08c8fd651
+  drafter:
+    repository: magnitudedev/Qwen4-35B-A3B-GGUF
+    commit: 6205f4e2717c518d64219e7e67013b1553b12290
+    path: Qwen4-35B-A3B-DFlash2-BF16.gguf
+engine:
+  name: Magnitude
+  version: 0.3.34
+assets:
+  tokenizer_sha256: acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e
+  chat_template_sha256: fa5c7fb06ab489f810663114f507c0473460162d89721c3b6b85081a1b65da4f
+sampling:
+  temperature: 0
+  top_p: 1.0
+  reasoning_effort: none
+  output_limit_field: max_tokens
+  include_usage: true
+limits:
+  request_timeout_s: 1200
+  read_timeout_s: 1200
+  run_timeout_s: 28800
+  maximum_requests: 186
+  cold_attempts_per_pair: 2
+environment:
+  telemetry_interval_s: 1
+  quiet_baseline_seconds: 20
+  inference_warmups: 0
+  background_audit: Magnitude usage ledger and native Windows port monitor
+experiments:
+  context_scaling:
+    blocks:
+    - seed: 42001
+      contexts:
+      - 131072
+      - 65536
+      - 32768
+      - 245760
+      - 8192
+      - 16384
+      - 196608
+    - seed: 42002
+      contexts:
+      - 8192
+      - 32768
+      - 65536
+      - 131072
+      - 16384
+      - 196608
+      - 245760
+    - seed: 42003
+      contexts:
+      - 65536
+      - 245760
+      - 131072
+      - 32768
+      - 16384
+      - 8192
+      - 196608
+    output_cap: 64
+    content: mixed
+    cache: require zero reported cache before sending identical warm payload
+  incremental_prefill:
+    initial_contexts:
+    - 32768
+    - 65536
+    - 131072
+    - 196608
+    sequence_seeds:
+    - 42101
+    - 42102
+    subsequent_turns: 5
+    target_append_tokens: 1024
+    output_cap: 64
+    content: mixed
+    history: previous generated visible assistant response, then deterministic synthetic
+      user update
+  sustained_decode:
+    contexts:
+    - 1024
+    - 32768
+    - 65536
+    - 131072
+    - 196608
+    trial_seeds:
+    - 42201
+    - 42202
+    - 42203
+    output_cap: 512
+    content: mixed
+  multi_session_retention:
+    session_counts:
+    - 1
+    - 2
+    - 4
+    - 8
+    initial_context: 32768
+    rounds_after_initial: 3
+    group_seed: 42300
+    target_append_tokens: 1024
+    output_cap: 64
+    content: mixed
+    dispatch: sequential round robin, initial request per session followed by three
+      incremental revisit rounds
+portability:
+  replay: For identical cross-host conversational payloads, supply the source run
+    requests.jsonl with --replay-from. Replay uses the frozen source assistant text
+    to construct later prompts and validates the source payload hashes. New model
+    outputs are still recorded.

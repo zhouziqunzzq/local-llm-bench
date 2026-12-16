@@ -30,6 +30,7 @@ class BackendConfig(Settings):
     include_usage: bool = True
     output_limit_field: Literal["max_tokens", "max_completion_tokens"] = "max_tokens"
     temperature: float = Field(default=0, ge=0, le=2)
+    top_p: float | None = Field(default=None, gt=0, le=1)
     reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh"] | None = None
     connect_timeout_s: float = Field(default=10, gt=0)
     read_timeout_s: float = Field(default=120, gt=0)

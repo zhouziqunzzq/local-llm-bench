@@ -77,3 +77,31 @@ For matching prompt payloads on different hosts, set the same `workload.namespac
 Multi-session cache pressure, structured agent tool-call replay, maximum-stable-context automation, concurrent benchmarking, and other backend integrations are planned. The MVP records failures at tested sizes and approximates incremental agent prefill with synthetic messages.
 
 See [measurement methodology](docs/methodology.md) and [Magnitude compatibility](docs/magnitude.md).
+
+## Official desktop baseline
+
+The official runner is separate from qualification. It accepts the frozen
+`configs/desktop-baseline-v1-frozen.yaml` manifest, the qualified machine's
+backend config, and a native GGUF hash evidence file. It captures unloaded and
+loaded memory baselines, then runs context scaling, incremental prefill with
+generated assistant history, sustained decode, and round-robin session
+retention. The raw log records each dispatched request, each failed or skipped
+case, and the model's replies used in later conversational turns.
+
+On native Windows the runner watches the inference port for non-loopback peers
+and checks the serving-usage ledger around each measured request. It stops if
+the audit finds competing inference, if the service is no longer responsive, or
+when a disconnected or timed-out request leaves native work unverified. Disk
+and paging counters measure system-wide activity. Connection and usage audits
+observe traffic without changing firewall or Magnitude network settings.
+
+For repeated use, work from the repository root and provide a native output
+directory. Specify the prior run's `requests.jsonl` with `--replay-from` when
+the cross-host comparison requires matching conversational payloads. Replay
+uses the original visible assistant text to build subsequent prompts, verifies
+the payload hashes, and still records the new candidate's generated responses.
+The prompt recipe and model asset hashes remain identical across hosts.
+
+The offline report includes individual measurements, sample counts, medians
+and ranges. The baseline uses no counted warm-up inference. Its unloaded and
+loaded resource sampling periods are labeled separately.

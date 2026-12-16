@@ -55,8 +55,9 @@ def _tool_output(delta: dict) -> bool:
 
 
 class StreamMetrics:
-    def __init__(self, result: Observation):
+    def __init__(self, result: Observation, visible_parts: list[str] | None = None):
         self.result = result
+        self.visible_parts = visible_parts
         result.generated_events = 0
         result.reasoning_events = 0
         result.visible_events = 0
@@ -112,6 +113,8 @@ class StreamMetrics:
                 result.first_reasoning_s = elapsed_s
         if visible:
             result.visible_events += 1
+            if self.visible_parts is not None:
+                self.visible_parts.append(delta["content"])
             if result.first_visible_s is None:
                 result.first_visible_s = elapsed_s
         if refusal:

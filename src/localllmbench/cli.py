@@ -9,6 +9,8 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .backends.openai import BackendError, OpenAIBackend
+from .baseline import run_baseline
+from .baseline_reporting import render_baseline
 from .benchmarks import make_plan
 from .comparison import compare_runs
 from .config import PROFILES, QUALIFICATION_PROFILE, RunConfig, load_config
@@ -51,6 +53,12 @@ def parser() -> argparse.ArgumentParser:
     resume.add_argument("--max-duration-s", type=float, help="Time budget for this invocation")
     report = commands.add_parser("report", help="Regenerate offline tables and charts")
     report.add_argument("directory", type=Path)
+    baseline = commands.add_parser("desktop-baseline", help="Run the frozen desktop baseline")
+    baseline.add_argument("--config", type=Path, required=True)
+    baseline.add_argument("--manifest", type=Path, required=True)
+    baseline.add_argument("--asset-evidence", type=Path, required=True)
+    baseline.add_argument("--output-dir", type=Path, required=True)
+    baseline.add_argument("--replay-from", type=Path)
     compare = commands.add_parser("compare", help="Compare two saved benchmark runs")
     compare.add_argument("left", type=Path)
     compare.add_argument("right", type=Path)
@@ -168,9 +176,19 @@ async def _run(args: argparse.Namespace, config: RunConfig) -> int:
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
+        if args.command == "desktop-baseline":
+            config = load_config(args.config)
+            directory = create_run(args.output_dir)
+            print(f"Baseline directory: {directory}", flush=True)
+            status = asyncio.run(run_baseline(directory, config, args.manifest, args.asset_evidence, args.replay_from))
+            output = render_baseline(directory)
+            print(f"Status: {status}\nReport: {output}")
+            return 0 if status == "complete" else EXIT_INTERRUPT if status == "interrupted" else EXIT_FAILURE
         if args.command == "report":
             with run_lock(args.directory):
-                print(render_run(args.directory))
+                meta = json.loads((args.directory / "metadata.json").read_text(encoding="utf-8"))
+                print(render_baseline(args.directory) if meta.get("suite") == "desktop-baseline-v1"
+                      else render_run(args.directory))
             return 0
         if args.command == "compare":
             output = args.output or args.left.parent / f"compare-{args.left.name}-{args.right.name}.html"

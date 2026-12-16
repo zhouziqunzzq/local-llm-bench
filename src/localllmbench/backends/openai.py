@@ -55,7 +55,8 @@ class OpenAIBackend:
         return sorted(set(identifiers))
 
     async def complete(self, messages: list[dict[str, str]], max_output_tokens: int,
-                       deadline_s: float | None = None) -> Observation:
+                       deadline_s: float | None = None, *,
+                       visible_parts: list[str] | None = None) -> Observation:
         if not self.config.model:
             raise BackendError("Select an exact model ID before running completions.")
         payload = {
@@ -67,8 +68,10 @@ class OpenAIBackend:
             payload["stream_options"] = {"include_usage": True}
         if self.config.reasoning_effort is not None:
             payload["reasoning_effort"] = self.config.reasoning_effort
+        if self.config.top_p is not None:
+            payload["top_p"] = self.config.top_p
         result = Observation(started_at=datetime.now(UTC).isoformat(), duration_s=0)
-        metrics = StreamMetrics(result)
+        metrics = StreamMetrics(result, visible_parts)
         start = perf_counter()
         request_timeout = self.config.request_timeout_s
         if deadline_s is not None:
