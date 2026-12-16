@@ -64,7 +64,7 @@ def test_frames_usage_reasoning_visible_and_batching():
             b": heartbeat\r\n\r\n", frame(delta(role="assistant", content="")), frame(delta()),
             b'data: {"choices": [\r\ndata: {"delta": {"reasoning_content": "I think"}}]}\r\n\r\n',
             frame(delta(content="This is multiple words.")), FINISH, frame(usage), DONE,
-        ])
+        ], delay=0.055)
 
     result = complete(handler)
     assert result.success and result.done_event and result.finish_reason == "stop"
@@ -76,6 +76,7 @@ def test_frames_usage_reasoning_visible_and_batching():
     assert result.effective_input_tokens_s == pytest.approx(200 / result.ttft_s)
     assert result.end_to_end_output_tokens_s == pytest.approx(10 / result.duration_s)
     assert result.native_prefill_tokens_s is None
+    assert result.decode_sample == "brief"
 
 
 def test_tool_call_metadata_does_not_count_as_generation():
@@ -179,3 +180,35 @@ def test_invalid_models_response():
             return await backend.discover()
     with pytest.raises(BackendError, match="invalid model ID"):
         asyncio.run(discover())
+
+
+def test_reasoning_visible_and_refusal_event_roles():
+    result = complete(lambda request: reply([
+        frame(delta(role="assistant")), frame(delta(reasoning_content="analysis")),
+        frame(delta(refusal="refusal")), frame(delta(content="answer")), FINISH, DONE,
+    ]))
+    assert result.success
+    assert result.first_generated_kind == "reasoning"
+    assert result.first_event_s < result.first_reasoning_s == result.ttft_s
+    assert result.first_reasoning_s < result.first_refusal_s < result.first_visible_s
+    assert (result.generated_events, result.reasoning_events, result.refusal_events, result.visible_events) == (3, 1, 1, 1)
+
+
+def test_reasoning_override_is_sent_only_when_configured():
+    def handler(request):
+        assert json.loads(request.content)["reasoning_effort"] == "none"
+        return reply([frame(delta(content="answer")), FINISH, DONE])
+    assert complete(handler, reasoning_effort="none").first_generated_kind == "visible"
+
+
+def test_buffered_event_burst_does_not_become_a_decode_rate():
+    from localllmbench.metrics import derive_rates
+    from localllmbench.schemas import Observation
+
+    result = Observation(started_at="2026-01-01T00:00:00+00:00", duration_s=3, success=True,
+                         ttft_s=2.90, last_generated_s=2.90006, generated_tokens=4, generated_events=4)
+    derive_rates(result)
+    assert result.decode_sample == "burst"
+    assert result.decode_window_s == pytest.approx(0.00006)
+    assert result.decode_tokens_s is None
+    assert result.end_to_end_output_tokens_s == pytest.approx(4 / 3)

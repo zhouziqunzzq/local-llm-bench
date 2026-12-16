@@ -79,5 +79,6 @@ def run_lock(run: Path):
         try:
             acquire()
         except OSError:
-            raise ValueError("Run directory is already in use by another process.") from None
+            raise ValueError("Could not lock the run directory. Check whether another process is using it "
+                             "or whether the filesystem supports native file locking.") from None
         yield

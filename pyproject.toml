@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "localllmbench"
-version = "0.1.0"
+version = "0.2.0"
 description = "Reproducible local LLM inference benchmarks"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -18,7 +18,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=8,<10"]
-tokenizer = ["tokenizers>=0.20,<1"]
+tokenizer = ["tokenizers>=0.20,<1", "Jinja2>=3.1,<4"]
 
 [project.scripts]
 localllmbench = "localllmbench.cli:main"

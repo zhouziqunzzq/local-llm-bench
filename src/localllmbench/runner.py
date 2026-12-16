@@ -12,11 +12,12 @@ import yaml
 
 from .backends import Backend
 from .benchmarks import WORKLOAD_VERSION, make_plan
+from .calibration import Calibration
 from .config import Benchmark, RunConfig
 from .persistence import append_line, atomic_write, read_requests, run_lock, write_json
 from .schemas import Observation, RequestResult, Trial
 from .telemetry import hardware, sample_telemetry
-from .workloads import TokenCounter, build_workload, digest
+from .workloads import TokenCounter, Workload, build_workload, digest, load_calibration
 
 
 def _utc() -> str:
@@ -28,12 +29,15 @@ def _signature(plan: list[Trial]) -> str:
 
 
 def _workload_signature(config: RunConfig) -> str:
-    return digest(config.workload.model_dump_json(exclude={"tokenizer_file"}))
+    return digest(config.workload.model_dump_json(
+        exclude={"tokenizer_file", "chat_template_file", "calibration_file"}
+    ))
 
 
 def initialize(run: Path, config: RunConfig, profile: str, selected: Benchmark | None,
                counter: TokenCounter) -> dict:
     plan = make_plan(config, profile, selected)
+    calibration = load_calibration(config, counter)
     metadata = {
         "schema_version": 1, "benchmark_version": version("localllmbench"),
         "workload_version": WORKLOAD_VERSION, "started_at": _utc(),
@@ -41,13 +45,16 @@ def initialize(run: Path, config: RunConfig, profile: str, selected: Benchmark |
         "plan_hash": _signature(plan), "namespace": config.workload.namespace or run.name,
         "workload_config_hash": _workload_signature(config),
         "token_count_method": counter.name, "tokenizer_sha256": counter.fingerprint,
+        "chat_template_sha256": counter.template_fingerprint,
+        "calibration_sha256": digest(calibration.model_dump_json()) if calibration else None,
         "host": hardware(config.machine_label, config.gpu_model), "backend": config.backend.model_dump(),
         "storage_description": config.storage_description,
         "status": "incomplete", "invocations": [],
     }
     saved = config.model_dump(mode="json")
-    if config.workload.tokenizer_file is not None:
-        saved["workload"]["tokenizer_file"] = str(config.workload.tokenizer_file.resolve())
+    for name in ("tokenizer_file", "chat_template_file", "calibration_file"):
+        if (asset := getattr(config.workload, name)) is not None:
+            saved["workload"][name] = str(asset.resolve())
     atomic_write(run / "config.yaml", yaml.safe_dump(saved, sort_keys=False))
     (run / "requests.jsonl").touch()
     (run / "telemetry.jsonl").touch()
@@ -56,15 +63,21 @@ def initialize(run: Path, config: RunConfig, profile: str, selected: Benchmark |
 
 
 async def _execute(backend: Backend, config: RunConfig, trial: Trial, counter: TokenCounter,
-                   namespace: str, invocation: int, preparation: bool, deadline: float) -> RequestResult:
+                   namespace: str, invocation: int, preparation: bool, deadline: float,
+                   calibration: Calibration | None = None) -> RequestResult:
     try:
-        workload = build_workload(trial, config, counter, namespace)
+        workload = build_workload(trial, config, counter, namespace, calibration)
     except ValueError:
         return RequestResult(trial=trial, invocation=invocation, preparation=preparation,
                              observation=Observation(
                                  started_at=_utc(), duration_s=0, error_type="invalid_workload",
                                  error_message="The requested prompt could not fit the input budget.",
                              ))
+    return await observe_workload(backend, config, trial, workload, invocation, preparation, deadline)
+
+
+async def observe_workload(backend: Backend, config: RunConfig, trial: Trial, workload: Workload,
+                           invocation: int, preparation: bool, deadline: float) -> RequestResult:
     if perf_counter() >= deadline:
         return RequestResult(trial=trial, invocation=invocation, preparation=preparation,
                              observation=Observation(
@@ -78,7 +91,9 @@ async def _execute(backend: Backend, config: RunConfig, trial: Trial, counter: T
         cache = "reported-zero"
     elif cached is not None:
         cache = "observed-hit"
-    elif trial.benchmark == "cold-prefill":
+    elif trial.condition in {"repeat", "append"}:
+        cache = "unverified-reuse"
+    else:
         cache = "best-effort-miss"
     capacity = config.backend.configured_context_window
     context_exceeded = (
@@ -93,6 +108,11 @@ async def _execute(backend: Backend, config: RunConfig, trial: Trial, counter: T
         trial=trial, invocation=invocation, preparation=preparation,
         estimated_input_tokens=workload.estimated_input_tokens, input_budget_tokens=workload.input_budget_tokens,
         template_allowance_tokens=workload.template_allowance_tokens, content_hash=workload.content_hash,
+        uncalibrated_input_tokens=workload.uncalibrated_input_tokens,
+        previous_content_hash=workload.previous_content_hash,
+        estimated_appended_tokens=workload.estimated_appended_tokens,
+        previous_rendered_tokens=workload.previous_rendered_tokens,
+        shared_rendered_prefix_tokens=workload.shared_rendered_prefix_tokens,
         prefix_key=workload.prefix_key, observation=observation, cache_status=cache,
         context_limit_exceeded=context_exceeded,
     )
@@ -103,9 +123,12 @@ async def run_trials(run: Path, config: RunConfig, metadata: dict, backend: Back
     start = perf_counter()
     deadline = start + config.max_duration_s
     plan = make_plan(config, metadata["profile"], metadata["selected_benchmark"])
+    calibration = load_calibration(config, counter)
     if (_signature(plan) != metadata["plan_hash"] or metadata["workload_version"] != WORKLOAD_VERSION
             or _workload_signature(config) != metadata["workload_config_hash"]
             or counter.fingerprint != metadata["tokenizer_sha256"]
+            or counter.template_fingerprint != metadata.get("chat_template_sha256")
+            or (digest(calibration.model_dump_json()) if calibration else None) != metadata.get("calibration_sha256")
             or config.backend.model_dump() != metadata["backend"]
             or counter.name != metadata["token_count_method"]):
         raise ValueError("Saved run settings, workload version, or tokenizer changed. Start a new run.")
@@ -149,6 +172,7 @@ async def run_trials(run: Path, config: RunConfig, metadata: dict, backend: Back
         failures = 0
         prior_failure = any(not row.observation.success for row in previous
                             if not row.preparation and not row.observation.cancelled)
+        latest_in_series: dict[str, RequestResult] = {}
         try:
             for trial, preparation in dispatch:
                 if session["attempts"] >= config.max_requests:
@@ -158,7 +182,11 @@ async def run_trials(run: Path, config: RunConfig, metadata: dict, backend: Back
                     status = "duration_budget"
                     break
                 row = await _execute(backend, config, trial, counter, metadata["namespace"],
-                                     invocation, preparation, deadline)
+                                     invocation, preparation, deadline, calibration)
+                parent = latest_in_series.get(trial.series)
+                if parent is not None and row.previous_content_hash is not None:
+                    record_append_delta(row, parent)
+                latest_in_series[trial.series] = row
                 append_line(run / "requests.jsonl", row.model_dump_json())
                 session["attempts"] += 1
                 observation = row.observation
@@ -192,3 +220,11 @@ async def run_trials(run: Path, config: RunConfig, metadata: dict, backend: Back
             metadata["status"] = status
             write_json(run / "metadata.json", metadata)
         return status
+
+
+def record_append_delta(row: RequestResult, parent: RequestResult) -> bool:
+    same_prefix = row.previous_content_hash is not None and row.previous_content_hash == parent.content_hash
+    current, previous = row.observation.server_input_tokens, parent.observation.server_input_tokens
+    if same_prefix and current is not None and previous is not None:
+        row.reported_appended_tokens = current - previous
+    return same_prefix

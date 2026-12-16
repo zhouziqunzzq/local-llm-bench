@@ -16,6 +16,7 @@ from .persistence import create_run, read_requests, run_lock
 from .reporting import render_run
 from .runner import initialize, run_trials
 from .telemetry import hardware
+from .validation import validate
 from .workloads import TokenCounter
 
 EXIT_FAILURE = 1
@@ -32,11 +33,12 @@ def parser() -> argparse.ArgumentParser:
         ("doctor", "Validate configuration, connectivity, and a short streamed completion"),
         ("run", "Run a benchmark profile"),
         ("live-smoke", "Explicit integration test against a loaded inference server"),
+        ("validate", "Run the bounded token sizing and instrumentation validation suite"),
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("--config", type=Path)
         command.add_argument("--model", help="Override the configured model ID")
-        if name in {"run", "live-smoke"}:
+        if name in {"run", "live-smoke", "validate"}:
             command.add_argument("--output-dir", type=Path)
         if name == "run":
             command.add_argument("--profile", choices=PROFILES, default="smoke")
@@ -70,7 +72,7 @@ def _remote_notice(config: RunConfig) -> None:
 async def _discover_or_doctor(args: argparse.Namespace, config: RunConfig) -> int:
     if args.command == "doctor":
         _require_model(config)
-        TokenCounter(config.workload.tokenizer_file)
+        TokenCounter.from_config(config)
         make_plan(config, "smoke")
     async with OpenAIBackend(config.backend) as backend:
         models = await backend.discover()
@@ -111,7 +113,7 @@ async def _run(args: argparse.Namespace, config: RunConfig) -> int:
             "decode_output_budgets": None, "short_output_tokens": None, "incremental_steps": None,
         })
         config = config.model_copy(update={"workload": workload, "repetitions": None, "warmups": None})
-    counter = TokenCounter(config.workload.tokenizer_file)
+    counter = TokenCounter.from_config(config)
     async with OpenAIBackend(config.backend) as backend:
         if resume:
             directory = args.directory
@@ -178,6 +180,12 @@ def main(argv: list[str] | None = None) -> int:
                 config.output_dir = args.output_dir
         if args.command in {"discover", "doctor"}:
             return asyncio.run(_discover_or_doctor(args, config))
+        if args.command == "validate":
+            _require_model(config)
+            _remote_notice(config)
+            directory, status = asyncio.run(validate(config))
+            print(f"Status: {status}\nMeasurements: {directory / 'measurements.csv'}")
+            return 0 if status == "complete" else EXIT_INTERRUPT if status == "interrupted" else EXIT_FAILURE
         return asyncio.run(_run(args, config))
     except KeyboardInterrupt:
         return EXIT_INTERRUPT

@@ -5,10 +5,10 @@ from statistics import fmean, stdev
 from .schemas import Observation, RequestResult
 
 METRICS = (
-    "first_event_s", "ttft_s", "first_reasoning_s", "first_visible_s", "duration_s",
+    "first_event_s", "ttft_s", "first_reasoning_s", "first_visible_s", "first_refusal_s", "duration_s",
     "server_input_tokens", "cached_input_tokens", "uncached_input_tokens", "generated_tokens",
     "reasoning_tokens", "effective_input_tokens_s", "native_prefill_tokens_s",
-    "decode_tokens_s", "end_to_end_output_tokens_s", "cache_reuse_rate",
+    "decode_tokens_s", "decode_window_s", "end_to_end_output_tokens_s", "cache_reuse_rate",
 )
 
 
@@ -28,8 +28,17 @@ def derive_rates(result: Observation) -> None:
     if output is not None and result.duration_s > 0:
         result.end_to_end_output_tokens_s = output / result.duration_s
     first, last = result.ttft_s, result.last_generated_s
-    if output is not None and output > 1 and first is not None and last is not None and last > first:
-        result.decode_tokens_s = (output - 1) / (last - first)
+    if first is None or last is None:
+        return
+    result.decode_window_s = last - first
+    result.decode_tokens_s = None
+    if result.generated_events == 1 or last <= first:
+        result.decode_sample = "single_event"
+    elif result.decode_window_s < 0.05:
+        result.decode_sample = "burst"
+    elif output is not None and output > 1:
+        result.decode_sample = "sustained" if output >= 128 and result.decode_window_s >= 1 else "brief"
+        result.decode_tokens_s = (output - 1) / result.decode_window_s
 
 
 def describe(values: list[float]) -> dict:
@@ -97,6 +106,8 @@ def summarize(rows: list[RequestResult]) -> dict:
             "cache_observed_hit": sum(row.cache_status == "observed-hit" for row in group),
             "estimated_input_tokens": describe([row.estimated_input_tokens for row in group
                                                 if row.estimated_input_tokens is not None]),
+            "reported_appended_tokens": describe([row.reported_appended_tokens for row in group
+                                                  if row.reported_appended_tokens is not None]),
             "ttft_reduction_s": describe(reduction[key]),
             **{name: describe([value for record in successes
                                if (value := getattr(record, name)) is not None]) for name in METRICS},

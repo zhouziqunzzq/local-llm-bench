@@ -45,8 +45,9 @@ class MockInference:
             "prompt_tokens": tokens, "prompt_tokens_details": {"cached_tokens": cached},
             "completion_tokens": 6, "completion_tokens_details": {"reasoning_tokens": 2},
         }}
+        delay = 0.055 if body["max_tokens"] == 32 else 0.002
         return reply([frame(delta(role="assistant")), frame(delta(reasoning_content="private fixture reasoning")),
-                      frame(delta(content="private fixture answer")), FINISH, frame(usage), DONE])
+                      frame(delta(content="private fixture answer")), FINISH, frame(usage), DONE], delay=delay)
 
     def backend(self, settings):
         return OpenAIBackend(settings, httpx.MockTransport(self.handler))

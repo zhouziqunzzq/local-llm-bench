@@ -11,6 +11,7 @@ backend:
   include_usage: true
   output_limit_field: max_tokens
   temperature: 0.0
+  # reasoning_effort: low  # set only when the selected backend/model supports it
   connect_timeout_s: 10
   read_timeout_s: 120
   request_timeout_s: 180
@@ -18,6 +19,8 @@ workload:
   seed: 42
   namespace: null  # set an identical value for identical inputs across different machines
   tokenizer_file: null  # optional local tokenizer.json, requires the tokenizer extra
+  chat_template_file: null  # optional matching Jinja text template, requires tokenizer_file
+  calibration_file: null  # optional calibration.json produced by validate
   chat_template_overhead_tokens: 32
   context_safety_margin_tokens: 32
   # content: mixed

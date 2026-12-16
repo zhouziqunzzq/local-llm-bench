@@ -2,7 +2,7 @@
 from .config import Benchmark, PROFILES, RunConfig
 from .schemas import Trial
 
-WORKLOAD_VERSION = 1
+WORKLOAD_VERSION = 2
 
 
 def make_plan(config: RunConfig, profile_name: str, selected: Benchmark | None = None) -> list[Trial]:

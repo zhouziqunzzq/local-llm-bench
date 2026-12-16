@@ -57,6 +57,10 @@ def _tool_output(delta: dict) -> bool:
 class StreamMetrics:
     def __init__(self, result: Observation):
         self.result = result
+        result.generated_events = 0
+        result.reasoning_events = 0
+        result.visible_events = 0
+        result.refusal_events = 0
         self.previous_event_s: float | None = None
         self.finish_seen = False
 
@@ -99,14 +103,28 @@ class StreamMetrics:
             result.finish_reason = finish if finish in known else "other"
         delta = _object(choice.get("delta", {}))
         reasoning = _text(delta.get("reasoning_content")) or _text(delta.get("reasoning"))
-        visible = _text(delta.get("content")) or _text(delta.get("refusal"))
-        if reasoning and result.first_reasoning_s is None:
-            result.first_reasoning_s = elapsed_s
-        if visible and result.first_visible_s is None:
-            result.first_visible_s = elapsed_s
-        if reasoning or visible or _tool_output(delta):
+        visible = _text(delta.get("content"))
+        refusal = _text(delta.get("refusal"))
+        tool = _tool_output(delta)
+        if reasoning:
+            result.reasoning_events += 1
+            if result.first_reasoning_s is None:
+                result.first_reasoning_s = elapsed_s
+        if visible:
+            result.visible_events += 1
+            if result.first_visible_s is None:
+                result.first_visible_s = elapsed_s
+        if refusal:
+            result.refusal_events += 1
+            if result.first_refusal_s is None:
+                result.first_refusal_s = elapsed_s
+        kinds = [name for active, name in ((reasoning, "reasoning"), (visible, "visible"),
+                                          (refusal, "refusal"), (tool, "tool")) if active]
+        if kinds:
+            result.generated_events += 1
             if result.ttft_s is None:
                 result.ttft_s = elapsed_s
+                result.first_generated_kind = kinds[0] if len(kinds) == 1 else "mixed"
             result.last_generated_s = elapsed_s
 
     def _usage(self, usage: dict) -> None:

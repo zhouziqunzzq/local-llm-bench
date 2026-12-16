@@ -30,6 +30,7 @@ class BackendConfig(Settings):
     include_usage: bool = True
     output_limit_field: Literal["max_tokens", "max_completion_tokens"] = "max_tokens"
     temperature: float = Field(default=0, ge=0, le=2)
+    reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh"] | None = None
     connect_timeout_s: float = Field(default=10, gt=0)
     read_timeout_s: float = Field(default=120, gt=0)
     request_timeout_s: float = Field(default=180, gt=0)
@@ -69,6 +70,8 @@ class WorkloadConfig(Settings):
     namespace: str | None = Field(default=None, min_length=1)
     content: Content | None = None
     tokenizer_file: Path | None = None
+    chat_template_file: Path | None = None
+    calibration_file: Path | None = None
     chat_template_overhead_tokens: PositiveInt = 32
     context_safety_margin_tokens: int = Field(default=32, ge=0)
     contexts: list[PositiveInt] | None = Field(default=None, min_length=1)

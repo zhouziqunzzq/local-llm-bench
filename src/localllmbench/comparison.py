@@ -14,10 +14,11 @@ def compare_runs(left: Path, right: Path, output: Path) -> tuple[Path, int]:
     left_label, right_label = [f"{run['host']['machine_label']} ({path.name})"
                                for path, run in zip((left, right), runs, strict=True)]
     comparison_fields = ("benchmark_version", "workload_version", "token_count_method", "tokenizer_sha256",
+                         "chat_template_sha256", "calibration_sha256",
                          "namespace", "profile", "selected_benchmark", "plan_hash", "workload_config_hash",
                          "status")
     backend_fields = ("base_url", "model", "engine", "engine_version", "model_revision", "quantization",
-                      "configuration_label", "configured_context_window", "temperature", "include_usage",
+                      "configuration_label", "configured_context_window", "temperature", "reasoning_effort", "include_usage",
                       "output_limit_field", "connect_timeout_s", "read_timeout_s", "request_timeout_s")
     differences = []
     unknown = []

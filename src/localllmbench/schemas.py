@@ -22,7 +22,13 @@ class Observation(BaseModel):
     ttft_s: float | None = None
     first_reasoning_s: float | None = None
     first_visible_s: float | None = None
+    first_refusal_s: float | None = None
     last_generated_s: float | None = None
+    first_generated_kind: Literal["reasoning", "visible", "refusal", "tool", "mixed"] | None = None
+    generated_events: int | None = None
+    reasoning_events: int | None = None
+    visible_events: int | None = None
+    refusal_events: int | None = None
     chunk_intervals_s: list[float] = Field(default_factory=list)
     server_input_tokens: int | None = None
     cached_input_tokens: int | None = None
@@ -33,6 +39,8 @@ class Observation(BaseModel):
     effective_input_tokens_s: float | None = None
     end_to_end_output_tokens_s: float | None = None
     decode_tokens_s: float | None = None
+    decode_window_s: float | None = None
+    decode_sample: Literal["single_event", "burst", "brief", "sustained"] | None = None
     cache_reuse_rate: float | None = None
 
 
@@ -56,10 +64,18 @@ class RequestResult(BaseModel):
     invocation: int
     preparation: bool = False
     estimated_input_tokens: int | None = None
+    uncalibrated_input_tokens: int | None = None
+    estimated_appended_tokens: int | None = None
+    reported_appended_tokens: int | None = None
+    previous_content_hash: str | None = None
+    previous_rendered_tokens: int | None = None
+    shared_rendered_prefix_tokens: int | None = None
     input_budget_tokens: int | None = None
     template_allowance_tokens: int | None = None
     content_hash: str | None = None
     prefix_key: str | None = None
-    cache_status: Literal["reported-zero", "observed-hit", "best-effort-miss", "unknown"] = "unknown"
+    cache_status: Literal[
+        "reported-zero", "observed-hit", "best-effort-miss", "unverified-reuse", "unknown",
+    ] = "unknown"
     context_limit_exceeded: bool = False
     observation: Observation

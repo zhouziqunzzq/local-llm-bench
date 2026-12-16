@@ -65,6 +65,8 @@ class OpenAIBackend:
         }
         if self.config.include_usage:
             payload["stream_options"] = {"include_usage": True}
+        if self.config.reasoning_effort is not None:
+            payload["reasoning_effort"] = self.config.reasoning_effort
         result = Observation(started_at=datetime.now(UTC).isoformat(), duration_s=0)
         metrics = StreamMetrics(result)
         start = perf_counter()
