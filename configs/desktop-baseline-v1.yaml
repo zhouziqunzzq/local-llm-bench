@@ -1,0 +1,61 @@
+# Versioned experiment design. This manifest is not an executable run config.
+suite: desktop-baseline-v1
+version: 1
+status: prepared-for-review
+reference_backend_config: desktop-long-context-qualification.yaml
+client: native Windows Python
+qualification_gate: Review qualification and authorize baseline execution before using this manifest.
+environment:
+  context_window: 262144
+  local_seed: 42
+  temperature: 0
+  tokenizer_sha256: acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e
+  chat_template_sha256: fa5c7fb06ab489f810663114f507c0473460162d89721c3b6b85081a1b65da4f
+  telemetry_interval_s: 1
+  # Assign one fresh namespace per campaign and reuse it across comparison hosts.
+  namespace: null
+  planned_max_request_s: 1200
+  stage_strategy: Increase only through qualified input sizes and review a failure before continuing.
+experiments:
+  cold_context_scaling:
+    benchmark: cold-prefill
+    candidate_input_tokens: [8192, 16384, 32768, 65536, 131072, 196608, 245760]
+    measured_repetitions: 5
+    warmups: 0
+    output_cap: 64
+    reasoning_effort: none
+    cache_preparation: Independent prefixes. Record and flag any reported reuse or absent cache counter.
+  warm_context_scaling:
+    benchmark: warm-cache
+    candidate_input_tokens: [8192, 16384, 32768, 65536, 131072, 196608, 245760]
+    measured_pairs: 5
+    warmups: 0
+    output_cap: 64
+    reasoning_effort: none
+    cache_preparation: Consecutive byte-identical payloads with a separate prefix for each pair.
+  incremental_prefill:
+    benchmark: incremental-prefill
+    candidate_initial_input_tokens: [8192, 32768, 65536, 131072]
+    target_appended_tokens: [256, 1024, 4096]
+    append_steps: 3
+    measured_repetitions: 3
+    output_cap: 64
+    reasoning_effort: high
+    cache_preparation: Preserve each previous message array, record rendered common prefix and cached tokens.
+  sustained_decode:
+    benchmark: decode
+    candidate_input_tokens: [1024, 8192, 32768, 65536, 131072]
+    measured_repetitions: 5
+    output_caps: [256, 1024]
+    reasoning_effort: none
+    cache_preparation: Independent prefixes. Keep sustained decode and end-to-end output rates separate.
+  multi_session_cache_retention:
+    runner: planned
+    candidate_session_input_tokens: [8192, 32768]
+    session_counts: [1, 2, 4, 8]
+    dispatch: sequential round robin
+    revisits_per_session: 3
+    output_cap: 64
+    reasoning_effort: high
+    cache_preparation: Give each session an independent prefix and replay its identical request on each revisit.
+    measurements: [session_id, revisit, requests_since_previous_visit, seconds_since_previous_visit, cached_input_tokens, ttft_s]

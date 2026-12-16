@@ -4,6 +4,7 @@ import json
 import platform
 import shutil
 import subprocess
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
@@ -117,7 +118,9 @@ def _disk_counters():
         return None
 
 
-async def sample_telemetry(path: Path, invocation: int, start: float, interval: float) -> None:
+async def sample_telemetry(path: Path, invocation: int, start: float, interval: float,
+                           phase: Callable[[], str] | None = None,
+                           extra: Callable[[], dict] | None = None) -> None:
     psutil.cpu_percent()
     last_time, last_disk = perf_counter(), _disk_counters()
     while True:
@@ -126,16 +129,21 @@ async def sample_telemetry(path: Path, invocation: int, start: float, interval: 
         elapsed = now - last_time
         memory = psutil.virtual_memory()
         swap = psutil.swap_memory()
+        sample_phase = {"phase": phase()} if phase else {}
+        additional = extra() if extra else {}
         gpus = await _gpu_sample()
         append_line(path, json.dumps({
             "timestamp": datetime.now(UTC).isoformat(), "invocation": invocation,
             "elapsed_s": now - start, "cpu_percent": psutil.cpu_percent(),
             "memory_used_bytes": memory.total - memory.available, "memory_total_bytes": memory.total,
             "swap_used_bytes": swap.used, "swap_total_bytes": swap.total,
+            "disk_read_bytes_total": disk.read_bytes if disk else None,
+            "disk_write_bytes_total": disk.write_bytes if disk else None,
             "disk_read_bytes_s": (disk.read_bytes - last_disk.read_bytes) / elapsed
             if disk and last_disk else None,
             "disk_write_bytes_s": (disk.write_bytes - last_disk.write_bytes) / elapsed
             if disk and last_disk else None,
             "gpus": gpus or None,
+            **sample_phase, **additional,
         }, allow_nan=False))
         last_time, last_disk = now, disk

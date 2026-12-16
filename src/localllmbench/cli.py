@@ -11,8 +11,9 @@ from pydantic import ValidationError
 from .backends.openai import BackendError, OpenAIBackend
 from .benchmarks import make_plan
 from .comparison import compare_runs
-from .config import PROFILES, RunConfig, load_config
+from .config import PROFILES, QUALIFICATION_PROFILE, RunConfig, load_config
 from .persistence import create_run, read_requests, run_lock
+from .qualification import run_qualification
 from .reporting import render_run
 from .runner import initialize, run_trials
 from .telemetry import hardware
@@ -107,6 +108,10 @@ async def _run(args: argparse.Namespace, config: RunConfig) -> int:
     _require_model(config)
     resume = args.command == "resume"
     live = args.command == "live-smoke"
+    if resume:
+        saved = json.loads((args.directory / "metadata.json").read_text(encoding="utf-8"))
+        if saved["profile"] == QUALIFICATION_PROFILE:
+            raise ValueError("Qualification stops for review and cannot be resumed into a larger stage.")
     if live:
         workload = config.workload.model_copy(update={
             "contexts": None, "initial_contexts": None, "increments": None,
@@ -114,6 +119,15 @@ async def _run(args: argparse.Namespace, config: RunConfig) -> int:
         })
         config = config.model_copy(update={"workload": workload, "repetitions": None, "warmups": None})
     counter = TokenCounter.from_config(config)
+    if not resume and not live and args.profile == QUALIFICATION_PROFILE:
+        make_plan(config, args.profile, args.benchmark)
+        directory = create_run(config.output_dir)
+        print(f"Run directory: {directory}", flush=True)
+        status = await run_qualification(directory, config, counter)
+        with run_lock(directory):
+            output = render_run(directory)
+        print(f"Status: {status}\nReport: {output}")
+        return 0 if status == "complete" else EXIT_INTERRUPT if status == "interrupted" else EXIT_FAILURE
     async with OpenAIBackend(config.backend) as backend:
         if resume:
             directory = args.directory

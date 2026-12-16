@@ -1,5 +1,5 @@
 """Deterministic, sequential trial plans for the supported benchmarks."""
-from .config import Benchmark, PROFILES, RunConfig
+from .config import Benchmark, PROFILES, QUALIFICATION_PROFILE, RunConfig
 from .schemas import Trial
 
 WORKLOAD_VERSION = 2
@@ -11,6 +11,15 @@ def make_plan(config: RunConfig, profile_name: str, selected: Benchmark | None =
     capacity = config.backend.configured_context_window
     if capacity is None:
         raise ValueError("Set backend.configured_context_window to the capacity of the loaded model.")
+    if profile_name == QUALIFICATION_PROFILE:
+        if (
+            selected is not None or config.repetitions not in (None, 1) or config.warmups not in (None, 0)
+            or (workload.contexts is not None and tuple(workload.contexts) != profile.contexts)
+            or workload.short_output_tokens not in (None, 64) or workload.content not in (None, "mixed")
+        ):
+            raise ValueError("Qualification uses the fixed mixed-content plan with seven cold requests.")
+        if capacity < max(profile.contexts) + profile.short_output_tokens + workload.context_safety_margin_tokens:
+            raise ValueError("The qualification targets and output cap must fit the configured context.")
     benchmarks = (selected,) if selected else profile.benchmarks
     contexts = workload.contexts or profile.contexts
     if workload.contexts is None and profile_name in {"full", "long-context"}:

@@ -117,6 +117,8 @@ ALL_CONTEXTS = (256, 1024, 4096, 8192, 16384, 32768, 65536, 131072, 262144)
 ALL_DECODE = (1024, 8192, 32768, 65536, 131072)
 ALL_INITIAL = (8192, 32768, 65536, 131072)
 ALL_INCREMENTS = (256, 1024, 4096)
+QUALIFICATION_PROFILE = "long-context-qualification"
+QUALIFICATION_CONTEXTS = (8192, 16384, 32768, 65536, 131072, 196608, 245760)
 PROFILES = {
     "smoke": Profile(benchmarks=ALL_BENCHMARKS, contexts=(256,), decode_contexts=(256,),
                      initial_contexts=(256,), increments=(128,), decode_output_budgets=(32,),
@@ -132,6 +134,9 @@ PROFILES = {
                      increments=ALL_INCREMENTS, content="mixed", repetitions=2, warmups=0),
     "full": Profile(benchmarks=ALL_BENCHMARKS, contexts=ALL_CONTEXTS, decode_contexts=ALL_DECODE,
                     initial_contexts=ALL_INITIAL, increments=ALL_INCREMENTS),
+    QUALIFICATION_PROFILE: Profile(benchmarks=("cold-prefill",), contexts=QUALIFICATION_CONTEXTS,
+                                   decode_contexts=(), initial_contexts=(), increments=(),
+                                   short_output_tokens=64, repetitions=1, warmups=0, content="mixed"),
 }
 
 

@@ -9,6 +9,8 @@ from statistics import median
 
 from .metrics import measured_rows, summarize
 from .persistence import atomic_write, read_requests, write_json
+from .config import QUALIFICATION_CONTEXTS, QUALIFICATION_PROFILE
+from .qualification import summarize_qualification
 from .schemas import RequestResult
 
 STYLE = """
@@ -150,6 +152,60 @@ def _plot_resources(path: Path, samples: list[dict]) -> bool:
     return True
 
 
+def _qualification_section(summary: dict) -> str:
+    stages = {stage["target_input_tokens"]: stage for stage in summary["stages"]}
+    rows = []
+    resources = list(summary["resources"].items())
+    resources.append(("Overall", summary["overall_resources"]))
+    for target in QUALIFICATION_CONTEXTS:
+        stage = stages.get(target)
+        if stage is None:
+            rows.append([target, None, None, None, None, None, None, "Unattempted", None, None])
+            continue
+        rows.append([
+            target, stage["estimated_input_tokens"], stage["actual_input_tokens"],
+            stage["cached_input_tokens"], stage["generated_tokens"], stage["ttft_s"], stage["duration_s"],
+            stage["outcome"], stage["cache_status"], (stage["post_stage_probe"] or {}).get("ready"),
+        ])
+        resources.append((f"{target:,} input target", stage["resources"]))
+    largest = summary["largest_qualified_context"]
+    completed = summary["largest_successful_context"]
+    largest_label = f"{largest:,} tokens" if largest is not None else "Unavailable"
+    completed_label = f"{completed:,} tokens" if completed is not None else "Unavailable"
+    context_table = _table(
+        ["Target", "Local", "Actual", "Cached", "Generated", "TTFT (s)", "Duration (s)",
+         "Outcome", "Cache verification", "Post-stage responsive"], rows,
+    )
+    resource_table = _table(
+        ["Phase", "Samples", "RAM peak (GiB)", "RAM peak (%)", "VRAM peak (MiB)", "VRAM peak (%)",
+         "Pagefile peak (GiB)", "Pagefile change (MiB)", "Disk read (GiB)", "Disk write (GiB)",
+         "Disk read peak (MiB/s)", "Disk write peak (MiB/s)", "Pages in peak (/s)", "Pages out peak (/s)"],
+        [[
+            name, metrics["samples"], _scaled(metrics["peak_ram_used_bytes"], 2**30),
+            metrics["peak_ram_percent"], metrics["peak_vram_used_mib"], metrics["peak_vram_percent"],
+            _scaled(metrics["peak_pagefile_used_bytes"], 2**30), _scaled(metrics["net_pagefile_bytes"], 2**20),
+            _scaled(metrics["disk_read_bytes_sampled"], 2**30),
+            _scaled(metrics["disk_write_bytes_sampled"], 2**30),
+            _scaled(metrics["peak_disk_read_bytes_s"], 2**20), _scaled(metrics["peak_disk_write_bytes_s"], 2**20),
+            metrics["peak_memory_pages_in_s"], metrics["peak_memory_pages_out_s"],
+        ] for name, metrics in resources],
+    )
+    return (
+        "<section><h2>Long-context qualification</h2>"
+        f"<p>Largest qualified input context <strong>{largest_label}</strong>. "
+        f"Largest completed input context <strong>{completed_label}</strong>. Each context has one trial. "
+        "A reported zero verifies a cache miss at the API level. An omitted cache counter leaves the miss unverified. "
+        "The health and model-list checks verify service responsiveness without generating another response.</p>"
+        f"{context_table}<h3>Resource peaks by phase</h3>{resource_table}"
+        "<p>Telemetry is sampled and system-wide. Disk totals and pagefile changes use the first and last "
+        "sample in each phase. Windows paging counters include memory-mapped files.</p></section>"
+    )
+
+
+def _scaled(value: int | float | None, scale: int) -> float | None:
+    return value / scale if value is not None else None
+
+
 def render_run(run: Path) -> Path:
     import matplotlib
 
@@ -159,14 +215,24 @@ def render_run(run: Path) -> Path:
     summary = summarize(rows)
     summary["status"] = metadata["status"]
     summary["planned_trials"] = metadata["trial_count"]
+    telemetry_path = run / "telemetry.jsonl"
+    samples = [json.loads(line) for line in telemetry_path.read_text(encoding="utf-8").splitlines()]
+    qualification_section = ""
+    if metadata["profile"] == QUALIFICATION_PROFILE:
+        phases = [json.loads(line) for line in (run / "stages.jsonl").read_text(encoding="utf-8").splitlines()]
+        qualification = summarize_qualification(rows, phases, samples, metadata["status"])
+        summary["qualification"] = qualification
+        qualification_section = _qualification_section(qualification)
     groups = summary["groups"]
     write_json(run / "summary.json", summary)
     atomic_write(run / "summary.csv", _flat_summary(groups))
     charts = run / "charts"
     charts.mkdir(exist_ok=True)
     measured = measured_rows(rows)
+    ttft_rows = (measured if metadata["profile"] != QUALIFICATION_PROFILE else
+                 [row for row in measured if row.observation.server_input_tokens is not None])
     specs = [
-        ("ttft", "Time to first generated token", "Seconds", measured, "ttft_s"),
+        ("ttft", "Time to first generated token", "Seconds", ttft_rows, "ttft_s"),
         ("input", "Client-derived effective uncached input throughput", "Tokens/s",
          measured, "effective_input_tokens_s"),
         ("native-prefill", "Engine-reported prefill throughput", "Tokens/s", measured, "native_prefill_tokens_s"),
@@ -185,8 +251,6 @@ def render_run(run: Path) -> Path:
             graph_files.append((name, title))
     if _plot_reliability(charts / "reliability.png", groups):
         graph_files.append(("reliability", "Measured request reliability"))
-    telemetry_path = run / "telemetry.jsonl"
-    samples = [json.loads(line) for line in telemetry_path.read_text(encoding="utf-8").splitlines()]
     if _plot_resources(charts / "resources.png", samples):
         graph_files.append(("resources", "Benchmark client resource utilization"))
 
@@ -222,6 +286,7 @@ def render_run(run: Path) -> Path:
         "Effective input throughput includes client and server overhead in TTFT.</p>"
         f"<p>Charts without data: {html.escape(metrics_note)}.</p>"
         f"<details><summary>Run metadata</summary><pre>{html.escape(json.dumps(metadata, indent=2))}</pre></details>"
+        f"{qualification_section}"
         f"<section><h2>Measured trial groups</h2>{rows_table}</section>"
         f"<section><h2>Charts</h2>{images}</section>"
         f"<section><h2>Failed or cancelled attempts ({len(failed)})</h2>{failures}</section>"

@@ -1,0 +1,29 @@
+backend:
+  base_url: http://127.0.0.1:10100/inference/v1
+  model: hf:AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/Qwen4-35B-A3B-Uncensored-AD-Q4_K_M-00001-of-00002.gguf
+  engine: Magnitude
+  engine_version: "0.3.34"
+  model_revision: dbc6fe05b1d4f517c2a7f166f092b7ff91c844fd
+  quantization: Q4_K_M
+  configured_context_window: 262144
+  reasoning_effort: none
+  temperature: 0
+  connect_timeout_s: 10
+  read_timeout_s: 1200
+  request_timeout_s: 1200
+machine_label: Windows desktop Magnitude (native Windows client)
+gpu_model: NVIDIA GeForce RTX 5070
+storage_description: Samsung 980 Pro 2 TB NVMe SSD
+workload:
+  tokenizer_file: results/calibration-assets/qwen4-tokenizer.json
+  chat_template_file: results/calibration-assets/qwen4-gguf-chat-template.jinja
+  seed: 42
+  content: mixed
+  contexts: [8192, 16384, 32768, 65536, 131072, 196608, 245760]
+  short_output_tokens: 64
+repetitions: 1
+warmups: 0
+max_requests: 7
+max_duration_s: 5400
+stop_after_failures: 1
+telemetry_interval_s: 1

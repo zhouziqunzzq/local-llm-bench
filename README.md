@@ -33,6 +33,8 @@ The automated test suite uses mocked responses and can run while Magnitude is of
 
 After smoke, use `localllmbench validate --config configs/local.yaml` for a bounded, separate instrumentation check. The suite covers five content types at input targets from 256 to 8,192 tokens, incremental prefixes, cache counters, reasoning and visible-output events, and a 512-token decode budget. Configure `workload.tokenizer_file` and `workload.chat_template_file` when matching local assets are available. The command compares that candidate count with server usage and saves an empirical correction when needed. It writes per-request JSONL, telemetry, and a CSV suitable for checking the before/after counts. See [instrumentation and desktop baseline configuration](docs/instrumentation.md).
 
+The [long-context qualification](docs/qualification.md) is a separate native Windows profile for Magnitude. It captures unloaded and resident resource baselines, then stages one independently prefixed cold request at each target. It writes partial results and stops at the first failed stage for review.
+
 ## Validate a loaded model
 
 The example targets Magnitude on the same machine. For a LAN server change `backend.base_url` and set `backend.api_key_env` to the name of an environment variable containing its API key. Never place the key in the YAML. Use `discover` to find the exact model ID. Then set `backend.model` and copy the server's existing context capacity into `backend.configured_context_window`. Record the engine version, quantization, model revision and relevant settings when known.
