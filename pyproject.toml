@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "localllmbench"
+version = "0.1.0"
+description = "Reproducible local LLM inference benchmarks"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.27,<1",
+    "pydantic>=2.8,<3",
+    "PyYAML>=6,<7",
+    "matplotlib>=3.9,<4",
+    "psutil>=6,<9",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<10"]
+tokenizer = ["tokenizers>=0.20,<1"]
+
+[project.scripts]
+localllmbench = "localllmbench.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/localllmbench"]
+dev-mode-dirs = ["src"]

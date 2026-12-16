@@ -1,0 +1,40 @@
+backend:
+  base_url: "http://127.0.0.1:10100/inference/v1"
+  model: null  # set the exact ID printed by discover
+  api_key_env: null  # e.g. MAGNITUDE_API_KEY for a LAN endpoint
+  engine: Magnitude
+  engine_version: null
+  model_revision: null
+  quantization: null
+  configuration_label: null  # inference settings such as drafter, KV settings and offload policy
+  configured_context_window: 262144  # replace with the actual server-side capacity
+  include_usage: true
+  output_limit_field: max_tokens
+  temperature: 0.0
+  connect_timeout_s: 10
+  read_timeout_s: 120
+  request_timeout_s: 180
+workload:
+  seed: 42
+  namespace: null  # set an identical value for identical inputs across different machines
+  tokenizer_file: null  # optional local tokenizer.json, requires the tokenizer extra
+  chat_template_overhead_tokens: 32
+  context_safety_margin_tokens: 32
+  # content: mixed
+  # contexts: [256, 1024]
+  # initial_contexts: [256]
+  # increments: [128]
+  # short_output_tokens: 8
+  # decode_output_budgets: [32]
+  # incremental_steps: 1
+machine_label: null
+gpu_model: null
+storage_description: null
+output_dir: results
+repetitions: null
+warmups: null
+max_requests: 1000
+max_duration_s: 3600
+stop_after_failures: 3
+telemetry: true
+telemetry_interval_s: 1
